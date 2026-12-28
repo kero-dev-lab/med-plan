@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>くすりと通院</title>
+<meta name="claude:search" content="薬と通院の予定を大きな文字で管理するアプリ。予定を追加、削除し、カレンダー用ファイルを保存できる。高齢者向けの予定表。">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#14213d;--line:#8d99ae;--med:#00695c;--hos:#1d4ed8;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10192b;--ink:#f4f7fb;--line:#6b7a99;--med:#5eead4;--hos:#93c5fd;--on:#10192b}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#10192b;--ink:#f4f7fb;--line:#6b7a99;--med:#5eead4;--hos:#93c5fd;--on:#10192b}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.6 "BIZ UDPGothic",sans-serif}
+main{max-width:36rem;margin:auto;padding:1rem}
+h1{font-size:2rem;margin:.5rem 0}h2{font-size:1.5rem;margin:2rem 0 .5rem;border-bottom:3px solid var(--ink)}
+ul{list-style:none;padding:0;margin:0}
+li{border-left:12px solid var(--hos);padding:.5rem 0 .75rem .9rem;margin:1rem 0}li.med{border-color:var(--med)}
+.when{font-size:1.9rem;font-weight:700}.name{font-size:1.5rem;overflow-wrap:anywhere}
+button,input,select{font:inherit;min-height:3.5rem;border-radius:.5rem}
+input,select{width:100%;padding:.5rem;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+label{display:block;margin-top:1rem;font-weight:700}
+button{border:2px solid var(--ink);background:var(--bg);color:var(--ink);padding:.3rem 1rem;margin:.4rem .5rem 0 0}
+.main{width:100%;background:var(--ink);color:var(--bg);font-weight:700;margin-top:1.2rem}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:4px solid var(--hos);outline-offset:2px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>くすりと通院</h1>
+<p id="today"></p>
+<h2>これからの予定</h2>
+<p id="empty">予定はまだありません。下で追加してください。</p>
+<ul id="list"></ul>
+<h2>予定を追加する</h2>
+<label for="type">種類</label>
+<select id="type"><option value="med">くすり（毎日）</option><option value="hos">通院</option></select>
+<label for="name">くすりの名前・病院の名前</label>
+<input id="name" maxlength="40">
+<div id="dbox" hidden><label for="date">日にち</label><input id="date" type="date"></div>
+<label for="time">時間</label>
+<input id="time" type="time">
+<button class="main" id="add">追加する</button>
+<p id="msg" role="status"></p>
+<p>予定は、この端末のブラウザの中に保存されます。このアプリだけでは通知は鳴りません。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),KEY="kusuri-v1";
+let items=[],downloads=null;
+try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const jp=s=>new Date(s+"T00:00").toLocaleDateString("ja-JP",{month:"long",day:"numeric",weekday:"short"});
+function store(){try{localStorage.setItem(KEY,JSON.stringify(items));return true}catch(e){return false}}
+function ics(x){
+  const day=(x.date||ymd(new Date())).replace(/-/g,""),t=x.time.replace(":","")+"00";
+  const title=x.name.replace(/([\\;,])/g,"\\$1");
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//kusuri//JA","BEGIN:VEVENT","UID:"+x.id+"@kusuri",
+  "DTSTAMP:"+new Date().toISOString().replace(/[-:]|\.\d+/g,""),"DTSTART:"+day+"T"+t,"DURATION:PT15M",
+  x.type==="med"?"RRULE:FREQ=DAILY":"","SUMMARY:"+title,"BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+title,
+  "TRIGGER:"+(x.type==="med"?"PT0M":"-PT1H"),"END:VALARM","END:VEVENT","END:VCALENDAR"].filter(Boolean).join("\r\n");
+}
+function btn(text,fn){const b=document.createElement("button");b.textContent=text;b.onclick=fn;return b}
+function line(c,text){const d=document.createElement("div");d.className=c;d.textContent=text;return d}
+function render(){
+  const today=ymd(new Date());
+  $("today").textContent="今日は "+jp(today);
+  const key=x=>(x.date||today)+x.time;
+  const show=items.filter(x=>x.type==="med"||x.date>=today).sort((a,b)=>key(a).localeCompare(key(b)));
+  $("empty").hidden=show.length>0;
+  $("list").replaceChildren(...show.map(x=>{
+    const li=document.createElement("li");li.className=x.type;
+    li.append(line("when",(x.type==="med"?"毎日 ":jp(x.date)+" ")+x.time),line("name",(x.type==="med"?"くすり：":"通院：")+x.name));
+    if(downloads)li.append(btn("カレンダーに入れる",async()=>{
+      try{await downloads.save({filename:"yotei.ics",data:ics(x)});$("msg").textContent="ファイルを作りました。開いてカレンダーに追加してください。"}
+      catch(e){$("msg").textContent="保存できませんでした。もう一度押してください。"}
+    }));
+    const del=btn("消す",()=>{
+      if(del.dataset.sure){items=items.filter(i=>i.id!==x.id);store();render()}
+      else{del.dataset.sure=1;del.textContent="本当に消す（もう一度押す）"}
+    });
+    li.append(del);return li;
+  }));
+}
+$("type").onchange=()=>$("dbox").hidden=$("type").value==="med";
+$("add").onclick=()=>{
+  const type=$("type").value,name=$("name").value.trim(),time=$("time").value,date=type==="hos"?$("date").value:"";
+  if(!name||!time||(type==="hos"&&!date)){$("msg").textContent="名前と時間（通院は日にちも）を入れてください。";return}
+  if(date&&date<ymd(new Date())){$("msg").textContent="今日より後の日にちを選んでください。";return}
+  items.push({id:Date.now(),type,name,time,date});
+  $("msg").textContent=store()?"追加しました。":"追加しましたが、この端末には保存できません。";
+  $("name").value="";render();
+};
+render();
+downloads={save:async({filename,data})=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([data],{type:"text/calendar;charset=utf-8"}));
+  a.download=filename;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}};
+render();
+</script>
+</body>
+</html>
