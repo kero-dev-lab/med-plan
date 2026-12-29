@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>日課リスト</title>
+<meta name="claude:search" content="自分で日課を登録し、毎日チェックを付けるリストアプリ。未実施の件数と時間を過ぎた項目が目立ち、直近7日の記録も見られる。">
+<style>
+:root{color-scheme:light;--bg:#f2f4fb;--card:#fff;--ink:#161b33;--sub:#5b6280;--accent:#4f46e5;--accent2:#0e7490;--warn:#b42318;--ok:#107a52;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0d1020;--card:#181d33;--ink:#eef0ff;--sub:#a5accc;--warn:#ffb4ab;--ok:#6ee7b7}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0d1020;--card:#181d33;--ink:#eef0ff;--sub:#a5accc;--warn:#ffb4ab;--ok:#6ee7b7}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+header{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-radius:1.5rem;padding:1.3rem;box-shadow:0 10px 30px #4f46e544}
+h1{margin:0;font-size:1.1rem;letter-spacing:.15em}#date{margin:0}
+#status{margin:.8rem 0 .5rem;font-size:1.8rem;font-weight:800}
+.bar{height:.7rem;background:#ffffff40;border-radius:1rem;overflow:hidden}#fill{height:100%;width:0;background:#fff;border-radius:1rem;transition:width .4s}
+@media(prefers-reduced-motion:reduce){#fill{transition:none}}
+h2{margin:1.8rem 0 .5rem;font-size:1.1rem;color:var(--sub)}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;align-items:center;gap:.5rem;background:var(--card);border-radius:1rem;padding:.6rem .9rem;margin:.6rem 0;box-shadow:0 2px 10px #0000000f}
+li label{flex:1;display:flex;align-items:center;gap:.9rem;min-height:3.2rem;overflow-wrap:anywhere;font-size:1.25rem;font-weight:600}
+input[type=checkbox]{width:2rem;height:2rem;flex:none;accent-color:var(--ok)}
+.late{border-left:6px solid var(--warn)}.late small,#history .late{color:var(--warn)}
+.done{opacity:.7}.done span{color:var(--ok);text-decoration:line-through}
+small{display:block;font-size:.85rem;font-weight:400;color:var(--sub)}
+input:not([type=checkbox]),button{font:inherit;min-height:3rem;border-radius:.8rem;border:1px solid #8a90ad;background:var(--card);color:var(--ink);padding:.3rem .8rem}
+li button{font-size:.85rem;color:var(--sub)}
+input:not([type=checkbox]){width:100%;margin-bottom:.6rem}
+#add{width:100%;border:0;background:var(--accent);color:#fff;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<header><h1>日課リスト</h1>
+<p id="date"></p>
+<p id="status" role="status"></p>
+<div class="bar" aria-hidden="true"><div id="fill"></div></div></header>
+<ul id="list"></ul>
+<h2>日課を追加</h2>
+<label for="name">内容</label>
+<input id="name" maxlength="40" placeholder="例：ストレッチ">
+<label for="time">目安の時間（なくてもOK）</label>
+<input id="time" type="time">
+<button id="add">追加する</button>
+<h2>直近7日の記録</h2>
+<ul id="history"></ul>
+<p><small>記録はこの端末のブラウザに保存されます。通知は鳴りません。</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id),KEY="nikka-v1";
+let data={items:[],done:{}};
+try{data=JSON.parse(localStorage.getItem(KEY))||data}catch(e){}
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const jp=d=>d.toLocaleDateString("ja-JP",{month:"long",day:"numeric",weekday:"short"});
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}}
+const active=day=>data.items.filter(i=>i.from<=day&&(!i.until||day<i.until));
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+function render(){
+  const now=new Date(),today=ymd(now),clock=pad(now.getHours())+":"+pad(now.getMinutes());
+  const done=data.done[today]||[];
+  const items=active(today).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
+  const left=items.filter(i=>!done.includes(i.id)).length;
+  $("date").textContent=jp(now);
+  $("status").textContent=!items.length?"日課を追加してください":left?"未実施があと "+left+" 件":"今日はすべて完了";
+  $("fill").style.width=items.length?(items.length-left)/items.length*100+"%":"0";
+  $("list").replaceChildren(...items.map(i=>{
+    const checked=done.includes(i.id),late=!checked&&i.time&&i.time<clock;
+    const li=el("li","",checked?"done":late?"late":""),label=el("label"),box=el("input"),text=el("span",i.name);
+    box.type="checkbox";box.checked=checked;
+    box.onchange=()=>{data.done[today]=box.checked?[...done,i.id]:done.filter(x=>x!==i.id);save();render()};
+    if(i.time)text.append(el("small",i.time+(late?"　時間を過ぎています":"")));
+    label.append(box,text);
+    const del=el("button","消す");
+    del.onclick=()=>{if(del.dataset.sure){i.until=today;save();render()}else{del.dataset.sure=1;del.textContent="本当に消す"}};
+    li.append(label,del);return li;
+  }));
+  const rows=[];
+  for(let n=1;n<=7;n++){
+    const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-n),day=ymd(d),list=active(day);
+    if(!list.length)continue;
+    const missed=list.filter(i=>!(data.done[day]||[]).includes(i.id));
+    rows.push(el("li",jp(d)+"："+(missed.length?"未実施 "+missed.map(i=>i.name).join("、"):"すべて完了"),missed.length?"late":""));
+  }
+  $("history").replaceChildren(...(rows.length?rows:[el("li","明日から表示されます")]));
+}
+$("add").onclick=()=>{
+  const name=$("name").value.trim();
+  if(!name){$("name").focus();return}
+  data.items.push({id:Date.now(),name,time:$("time").value,from:ymd(new Date())});
+  $("name").value="";$("time").value="";save();render();
+};
+render();
+setInterval(render,60000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)render()});
+</script>
+</body>
+</html>
