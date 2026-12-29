@@ -40,7 +40,7 @@ h1{font-size:1.8rem;letter-spacing:0;font-weight:800}select{font:inherit;width:1
 <p id="status" role="status"></p>
 <div class="bar" aria-hidden="true"><div id="fill"></div></div></header>
 <ul id="list"></ul>
-<h2>予定を追加</h2>
+<h2>予定を追加してください</h2>
 <label for="name">内容</label>
 <input id="name" maxlength="40" placeholder="例：ストレッチ">
 <label for="time">目安の時間（なくてもOK）</label>
@@ -80,7 +80,7 @@ function render(){
   const items=active(today).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
   const left=items.filter(i=>!done.includes(i.id)).length;
   $("date").textContent=jp(now);
-  $("status").textContent=!items.length?(data.items.some(i=>!i.until)?"今日の予定はありません":"予定を追加してください"):left?"未実施があと "+left+" 件":"今日はすべて完了";
+  $("status").textContent=!items.length?(data.items.some(i=>!i.until)?"今日の予定はありません":""):left?"未実施があと "+left+" 件":"今日はすべて完了";
   $("fill").style.width=items.length?(items.length-left)/items.length*100+"%":"0";
   $("list").replaceChildren(...items.map(i=>{
     const checked=done.includes(i.id),late=!checked&&i.time&&i.time<clock;
