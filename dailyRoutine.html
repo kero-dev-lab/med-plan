@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>日課リスト</title>
-<meta name="claude:search" content="自分で日課を登録し、毎日チェックを付けるリストアプリ。未実施の件数と時間を過ぎた項目が目立ち、直近7日の記録も見られる。">
+<title>ルーティーン予定管理</title>
+<meta name="claude:search" content="自分で予定を登録し、毎日チェックを付けるリストアプリ。未実施の件数と時間を過ぎた項目が目立ち、直近7日の記録も見られる。">
 <style>
 :root{color-scheme:light;--bg:#f2f4fb;--card:#fff;--ink:#161b33;--sub:#5b6280;--accent:#4f46e5;--accent2:#0e7490;--warn:#b42318;--ok:#107a52;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0d1020;--card:#181d33;--ink:#eef0ff;--sub:#a5accc;--warn:#ffb4ab;--ok:#6ee7b7}}
@@ -29,21 +29,28 @@ input:not([type=checkbox]),button{font:inherit;min-height:3rem;border-radius:.8r
 li button{font-size:.85rem;color:var(--sub)}
 input:not([type=checkbox]){width:100%;margin-bottom:.6rem}
 #add{width:100%;border:0;background:var(--accent);color:#fff;font-weight:700}
+fieldset{border:0;padding:0;margin:0 0 .8rem}#days{display:flex;flex-wrap:wrap;gap:.4rem}#days label{display:flex;align-items:center;gap:.2rem;min-height:3rem;padding:0 .4rem}#days input[type=checkbox]{width:1.5rem;height:1.5rem}
+h1{font-size:1.8rem;letter-spacing:0;font-weight:800}select{font:inherit;width:100%;min-height:3rem;border-radius:.8rem;border:1px solid #8a90ad;background:var(--card);color:var(--ink);padding:.3rem .8rem;margin-bottom:.6rem}[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
-<header><h1>日課リスト</h1>
+<header><h1>ルーティーン予定管理</h1>
 <p id="date"></p>
 <p id="status" role="status"></p>
 <div class="bar" aria-hidden="true"><div id="fill"></div></div></header>
 <ul id="list"></ul>
-<h2>日課を追加</h2>
+<h2>予定を追加</h2>
 <label for="name">内容</label>
 <input id="name" maxlength="40" placeholder="例：ストレッチ">
 <label for="time">目安の時間（なくてもOK）</label>
 <input id="time" type="time">
+<label for="freq">繰り返し</label>
+<select id="freq"><option value="day">毎日</option><option value="week">毎週</option><option value="month">毎月</option></select>
+<fieldset id="weekbox" hidden><legend>曜日</legend><div id="days"></div></fieldset>
+<div id="monthbox" hidden><label for="mday">日にち（その日がない月は月末）</label><select id="mday"></select></div>
 <button id="add">追加する</button>
+<p id="msg" role="status"></p>
 <h2>直近7日の記録</h2>
 <ul id="history"></ul>
 <p><small>記録はこの端末のブラウザに保存されます。通知は鳴りません。</small></p>
@@ -56,7 +63,16 @@ const pad=n=>String(n).padStart(2,"0");
 const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
 const jp=d=>d.toLocaleDateString("ja-JP",{month:"long",day:"numeric",weekday:"short"});
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}}
-const active=day=>data.items.filter(i=>i.from<=day&&(!i.until||day<i.until));
+const W="日月火水木金土";
+for(const d of [1,2,3,4,5,6,0]){const l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.value=d;l.append(c,W[d]);$("days").append(l)}
+for(let d=1;d<=31;d++)$("mday").add(new Option(d+"日",d));
+$("freq").onchange=()=>{$("weekbox").hidden=$("freq").value!=="week";$("monthbox").hidden=$("freq").value!=="month"};
+function due(i,day){
+  const d=new Date(day+"T00:00");
+  if(i.mday)return d.getDate()===Math.min(i.mday,new Date(d.getFullYear(),d.getMonth()+1,0).getDate());
+  return !i.days||!i.days.length||i.days.includes(d.getDay());
+}
+const active=day=>data.items.filter(i=>i.from<=day&&(!i.until||day<i.until)&&due(i,day));
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
 function render(){
   const now=new Date(),today=ymd(now),clock=pad(now.getHours())+":"+pad(now.getMinutes());
@@ -64,14 +80,15 @@ function render(){
   const items=active(today).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
   const left=items.filter(i=>!done.includes(i.id)).length;
   $("date").textContent=jp(now);
-  $("status").textContent=!items.length?"日課を追加してください":left?"未実施があと "+left+" 件":"今日はすべて完了";
+  $("status").textContent=!items.length?(data.items.some(i=>!i.until)?"今日の予定はありません":"予定を追加してください"):left?"未実施があと "+left+" 件":"今日はすべて完了";
   $("fill").style.width=items.length?(items.length-left)/items.length*100+"%":"0";
   $("list").replaceChildren(...items.map(i=>{
     const checked=done.includes(i.id),late=!checked&&i.time&&i.time<clock;
     const li=el("li","",checked?"done":late?"late":""),label=el("label"),box=el("input"),text=el("span",i.name);
     box.type="checkbox";box.checked=checked;
     box.onchange=()=>{data.done[today]=box.checked?[...done,i.id]:done.filter(x=>x!==i.id);save();render()};
-    if(i.time)text.append(el("small",i.time+(late?"　時間を過ぎています":"")));
+    const when=i.mday?"毎月 "+i.mday+"日":i.days&&i.days.length?"毎週 "+i.days.map(d=>W[d]).join("・"):"毎日";
+    text.append(el("small",when+(i.time?"　"+i.time:"")+(late?"　時間を過ぎています":"")));
     label.append(box,text);
     const del=el("button","消す");
     del.onclick=()=>{if(del.dataset.sure){i.until=today;save();render()}else{del.dataset.sure=1;del.textContent="本当に消す"}};
@@ -89,9 +106,12 @@ function render(){
 $("add").onclick=()=>{
   const name=$("name").value.trim();
   if(!name){$("name").focus();return}
-  data.items.push({id:Date.now(),name,time:$("time").value,from:ymd(new Date())});
-  $("name").value="";$("time").value="";save();render();
+  const freq=$("freq").value,days=freq==="week"?[...document.querySelectorAll("#days input:checked")].map(c=>+c.value):[];
+  if(freq==="week"&&!days.length){alertText("曜日を選んでください");return}
+  data.items.push({id:Date.now(),name,time:$("time").value,days,mday:freq==="month"?+$("mday").value:0,from:ymd(new Date())});
+  $("name").value="";$("time").value="";document.querySelectorAll("#days input").forEach(c=>c.checked=false);$("freq").value="day";$("freq").onchange();alertText("追加しました");save();render();
 };
+function alertText(t){$("msg").textContent=t}
 render();
 setInterval(render,60000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)render()});
